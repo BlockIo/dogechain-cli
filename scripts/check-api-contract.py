@@ -24,6 +24,8 @@ REQUIRED = [
     ("/tx/{txid}", ["transaction", "outputs", "[]"], ["index", "value"]),
     ("/tx/{txid}", ["explain"], ["headline", "detail"]),
     ("/tx/{txid}", ["warnings", "[]"], ["kind"]),
+    ("/tx/{txid}", ["post_quantum"], ["algorithm_label", "role", "status",
+                                      "consensus_enforced", "note"]),
     ("/address/{address}", [], ["address", "page", "summary", "transactions"]),
     ("/address/{address}", ["summary"], ["confirmed_balance", "unconfirmed_balance",
                                          "confirmed_received", "txs_total"]),
@@ -43,6 +45,10 @@ REQUIRED = [
     ("/chart/{series}", [], ["series", "interval", "points"]),
     ("/chart/{series}", ["points", "[]"], ["t"]),
     ("/find", [], ["kind"]),
+    ("/pq/exposure", [], ["range", "as_of", "latest", "points"]),
+    ("/pq/transactions", [], ["total_txs", "total_tests", "filtered_total", "verified_count",
+                              "consensus_enforced_count", "page", "limit", "transactions"]),
+    ("/pq/transactions", ["transactions", "[]"], ["txid", "scheme_label", "role", "status"]),
 ]
 
 

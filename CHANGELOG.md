@@ -10,6 +10,25 @@ names, environment variables, exit codes, error codes, and the shape of
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-07
+
+### Added
+
+- `pq exposure`: how much spendable DOGE has its public key visible on the
+  chain (reused addresses, P2PK, bare multisig), with its history
+  (`--range 90d|1y|all`, `--last N`).
+- `pq txs` (alias `pq transactions`): phase-1 post-quantum signature test
+  transactions, filterable by `--algorithm`, `--status` and `--outcome`;
+  `--paired` lists one row per test.
+- `address` shows whether the address's public key is exposed.
+- `tx` shows post-quantum test details (algorithm, role, verification status
+  and the linked commitment or reveal) for post-quantum test transactions.
+
+### Security
+
+- Update serde_json to 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650) and url
+  to 2.5.9 (RUSTSEC-2026-0592); also rustix 1.1.6 and pin-project-lite 0.2.19.
+
 ## [0.7.7] - 2026-10-23
 
 ### Changed
@@ -202,7 +221,8 @@ names, environment variables, exit codes, error codes, and the shape of
 - Installers: Homebrew (`blockio/tap/dogechain`), npm (`dogechain`), shell script, PowerShell,
   and prebuilt binaries for macOS, Linux and Windows.
 
-[Unreleased]: https://github.com/BlockIo/dogechain-cli/compare/v0.7.7...HEAD
+[Unreleased]: https://github.com/BlockIo/dogechain-cli/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/BlockIo/dogechain-cli/compare/v0.7.7...v0.8.0
 [0.7.7]: https://github.com/BlockIo/dogechain-cli/compare/v0.7.6...v0.7.7
 [0.7.6]: https://github.com/BlockIo/dogechain-cli/compare/v0.7.5...v0.7.6
 [0.7.5]: https://github.com/BlockIo/dogechain-cli/compare/v0.7.4...v0.7.5

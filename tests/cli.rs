@@ -1122,3 +1122,123 @@ fn tx_time_can_be_unknown_briefly() {
             "Status waiting in the mempool (unconfirmed) · time not known yet",
         ));
 }
+
+#[test]
+fn pq_exposure_shows_shares_and_recent_history() {
+    let exposure = json!({
+        "network": "DOGE", "range": "90d", "as_of": "Dec 7, 2026", "price_usd": 0.05,
+        "latest": {
+            "total_doge": "1000.00000000", "exposed_doge": "720.00000000", "exposed_pct": 72.0,
+            "hidden_doge": "280.00000000", "hidden_pct": 28.0,
+            "reused_doge": "700.00000000", "reused_pct": 70.0,
+            "p2pk_doge": "19.00000000", "p2pk_pct": 1.9,
+            "bare_ms_doge": "1.00000000", "bare_ms_pct": 0.1
+        },
+        "points": [
+            { "t": 1_796_428_800, "date": "Dec 5, 2026", "exposed_pct": 71.5 },
+            { "t": 1_796_515_200, "date": "Dec 6, 2026", "exposed_pct": 71.9 },
+            { "t": 1_796_601_600, "exposed_pct": 72.0 }
+        ]
+    });
+    let m = mock(vec![ok(exposure)]);
+    dogechain(&m)
+        .args(["pq", "exposure", "--range", "90d", "--last", "2"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(
+            "72.00% of spendable DOGE (720 of 1,000 DOGE) has its public key visible on the chain:\n",
+        ))
+        .stdout(predicate::str::contains("  Reused addresses             700 DOGE  70.00%\n"))
+        .stdout(predicate::str::contains(
+            "28.00% (280 DOGE) is hidden behind an address hash.\n",
+        ))
+        .stdout(predicate::str::contains("last 2 of 3 points"))
+        .stdout(predicate::str::contains("Dec 5, 2026").not())
+        .stdout(predicate::str::contains("  2026-12-07   72.00%\n"));
+    assert_eq!(m.paths.lock().unwrap()[0], "/api/v3/pq/exposure?range=90d");
+}
+
+#[test]
+fn pq_txs_sends_filters_and_lists_rows() {
+    let txs = json!({
+        "network": "DOGE", "total_txs": 125, "total_tests": 68, "filtered_total": 3,
+        "verified_count": 36, "consensus_enforced_count": 0,
+        "by_scheme": {}, "by_status": {}, "by_outcome": {}, "page": 1, "limit": 2,
+        "transactions": [
+            { "net": "DOGE", "txid": TXID, "height": 6_487_688, "block_time": 1_796_589_254,
+              "protocol": "libdogecoin_pqc_v1", "scheme": "falcon512", "scheme_label": "Falcon-512",
+              "role": "reveal", "status": "verified", "consensus_enforced": false }
+        ]
+    });
+    let m = mock(vec![ok(txs)]);
+    dogechain(&m)
+        .args([
+            "pq", "txs", "--algorithm", "zk_carrier", "--status", "commitment_only",
+            "--outcome", "step1_not_found", "--paired", "--limit", "2",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(
+            "125 post-quantum test transactions (68 paired tests) · 36 verified · none enforced by consensus\n",
+        ))
+        .stdout(predicate::str::contains("3 tests matching, page 1 of 2, newest first:\n"))
+        .stdout(predicate::str::contains(format!(
+            "  Falcon-512 reveal · signature verified · block 6,487,688 · {TXID}\n"
+        )))
+        .stdout(predicate::str::contains("More: add --page 2\n"));
+    assert_eq!(
+        m.paths.lock().unwrap()[0],
+        "/api/v3/pq/transactions?page=1&limit=2&algorithm=zk_carrier&status=commitment_only&outcome=step1_not_found&paired=1"
+    );
+}
+
+#[test]
+fn pq_txs_rejects_unknown_filters_locally() {
+    let m = mock(vec![]);
+    dogechain(&m)
+        .args(["pq", "txs", "--status", "bogus"])
+        .assert()
+        .code(2);
+    assert!(m.paths.lock().unwrap().is_empty());
+}
+
+#[test]
+fn tx_and_address_show_post_quantum_details() {
+    let mut reply = tx(json!([]));
+    reply["post_quantum"] = json!({
+        "protocol": "libdogecoin_pqc_v1", "phase": "phase_1_off_consensus",
+        "consensus_enforced": false, "role": "reveal", "algorithm": "falcon512",
+        "algorithm_label": "Falcon-512", "tag": "FLC1", "status": "commitment_matched_sig_invalid",
+        "commitment_matched": true, "signature_verified": false, "carrier_anyone_can_spend": true,
+        "commitment_txid": HASH, "reveal_txid": TXID, "note": "The signature did not verify."
+    });
+    dogechain(&mock(vec![ok(reply)]))
+        .args(["tx", TXID])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(
+            "Post-quantum signature test (an off-consensus test; Dogecoin itself does not check it): \
+             Falcon-512 reveal · commitment matched, but the signature did not verify\n  \
+             The signature did not verify.\n",
+        ))
+        .stdout(predicate::str::contains(format!(
+            "  Commitment transaction {HASH}\nTransaction id {TXID}\n"
+        )));
+
+    let address = json!({
+        "address": ADDR, "page": 1, "label": null,
+        "summary": { "confirmed_balance": "1.00000000", "unconfirmed_balance": "0.00000000",
+                     "confirmed_received": "1.00000000", "txs_received": 1, "txs_sent": 0, "txs_total": 0 },
+        "transactions": [],
+        "key_exposure": { "status": "hidden", "exposed": false, "has_balance": true,
+                          "post_quantum": false, "tone": "ok", "label": "Public key hidden",
+                          "script_type": "Standard (P2PKH)", "summary": "This address has never spent." }
+    });
+    dogechain(&mock(vec![ok(address)]))
+        .args(["address", ADDR])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(
+            "Public key hidden: This address has never spent.\n",
+        ));
+}

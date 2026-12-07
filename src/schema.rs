@@ -64,14 +64,15 @@ pub fn schema() -> Value {
                 "data": {
                     "transaction": "hash, confirmations, block_hash, block_height|null, time|null (briefly null while its block is being added), fee, size, vsize, locktime, inputs[{index, address|null, value, previous_output{hash,index}}], outputs[{index, address|null, value, is_change, spent}]",
                     "explain": "headline, detail, sent, change, fee, change_outputs[index]",
-                    "warnings": "[{kind: \"lookalike_sender\", sender, imitates, receiver, shared_prefix, sender_kind, real_txid}]"
+                    "warnings": "[{kind: \"lookalike_sender\", sender, imitates, receiver, shared_prefix, sender_kind, real_txid}]",
+                    "post_quantum": "optional, only on post-quantum test transactions: {protocol, phase, consensus_enforced, role: commitment | reveal, algorithm, algorithm_label, tag, status, commitment_matched, signature_verified, commitment_hex, sighash_hex, commitment_txid, reveal_txid, pk_bytes, sig_bytes, parts_present, parts_total, carrier_anyone_can_spend, carrier_vins, carrier_vouts, opreturn_vout, note}"
                 },
                 "notes": "--explain --json returns only the explain object as data"
             },
             "address <address> [--page N]": {
                 "aliases": ["addr"],
                 "api": "GET /api/v3/address/<address>?page=N",
-                "data": "address, page, label|null, summary{confirmed_balance, unconfirmed_balance, confirmed_received, txs_received, txs_sent, txs_total}, transactions[{hash, block|null, time, value_received, value_sent, balance_change, price, p2pk?}]",
+                "data": "address, page, label|null, summary{confirmed_balance, unconfirmed_balance, confirmed_received, txs_received, txs_sent, txs_total}, transactions[{hash, block|null, time, value_received, value_sent, balance_change, price, p2pk?}], key_exposure{status, exposed, has_balance, post_quantum, tone, label, script_type, summary}",
                 "notes": "10 transactions per page, newest first; block null means unconfirmed; p2pk: true (absent otherwise) means paid to the address's public key"
             },
             "labels <address>...": {
@@ -120,6 +121,24 @@ pub fn schema() -> Value {
                     "richlist": "height, addresses[] (top-1,000 entries changed by this block)"
                 },
                 "notes": "blocks=tip, mempool=mempool, txs=tx, all=every event; the current state is sent first; --min keeps tx events with value_out at least DOGE (value_out totals all outputs, including change; for the amount actually paid use `tx <txid>`, data.explain.sent); on connect the stream first sends the current tip, mempool and price, and recent tx events; exits 4 when the stream drops, so rerun to reconnect"
+            },
+            "pq exposure [--range 90d|1y|all] [--last N]": {
+                "does": "how much spendable DOGE has its public key visible on the chain (reused addresses, P2PK, bare multisig) versus hidden behind a hash",
+                "api": "GET /api/v3/pq/exposure?range=R",
+                "data": "network, range, as_of, latest{total_doge, exposed_doge, exposed_pct, hidden_doge, hidden_pct, reused_doge, reused_pct, p2pk_doge, p2pk_pct, bare_ms_doge, bare_ms_pct}, points[{t, date, exposed_pct, hidden_pct, hidden_doge, reused_doge, p2pk_doge, bare_ms_doge}], price_usd|null",
+                "notes": "percentages are 0 to 100; default range all (monthly points; 90d and 1y are daily); --last limits text output to the most recent N points (default 12, 0 for all) and does not affect --json"
+            },
+            "pq txs [--algorithm A] [--status S] [--paired] [--outcome O] [--page N] [--limit N]": {
+                "aliases": ["pq transactions"],
+                "does": "phase-1 post-quantum signature test transactions (off-consensus commitment and reveal pairs), newest first",
+                "api": "GET /api/v3/pq/transactions?algorithm=A&status=S&paired=1&outcome=O&page=N&limit=N",
+                "filters": {
+                    "algorithm": ["falcon512", "dilithium2", "raccoong44", "zk_carrier"],
+                    "status": ["verified", "commitment_only", "commitment_matched_sig_invalid", "commitment_mismatch", "incomplete_reveal", "unlinked_reveal", "detected_unverified"],
+                    "outcome": ["verified", "didnt_verify", "mismatch", "pieces_missing", "waiting", "no_signature", "fingerprint_only", "step1_not_found", "cant_check"]
+                },
+                "data": "network, total_txs, total_tests, filtered_total, verified_count, consensus_enforced_count, by_scheme{}, by_status{}, by_outcome{}, page, limit, indexed_to_height|null, transactions[{net, txid, height, block_time, protocol, scheme, scheme_label, role, status, consensus_enforced, linked_txid, linked_height, pk_bytes, sig_bytes, parts_present, parts_total, commitment_hex, sighash_hex}]",
+                "notes": "--paired gives one row per test instead of per transaction; limit 1 to 100, default 25; filter values are checked locally (exit 2) because the API ignores unknown ones"
             },
             "skill install [--project | --dir DIR] [--print] [--force]": {
                 "does": "download the Dogechain agent skill (SKILL.md) from dogechain.com, verify its published sha256 digest, and install it for each agent found: ~/.claude/skills/dogechain (Claude Code), ~/.agents/skills/dogechain (Codex); --project uses .claude/skills and .agents/skills in the current directory; --print only prints it",

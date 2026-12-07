@@ -75,6 +75,26 @@ pub struct TxReply {
     pub explain: Explain,
     #[serde(default)]
     pub warnings: Vec<Warning>,
+    /// Present only on post-quantum signature test transactions.
+    #[serde(default)]
+    pub post_quantum: Option<PostQuantum>,
+}
+
+/// Details of a phase-1 post-quantum signature test: a commitment
+/// transaction followed by a reveal. Dogecoin's consensus rules do not check
+/// these signatures; Dogechain.com does.
+#[derive(Debug, Deserialize)]
+pub struct PostQuantum {
+    pub algorithm_label: String,
+    /// `commitment` or `reveal`.
+    pub role: String,
+    pub status: String,
+    pub consensus_enforced: bool,
+    pub note: String,
+    #[serde(default)]
+    pub commitment_txid: Option<String>,
+    #[serde(default)]
+    pub reveal_txid: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -132,6 +152,18 @@ pub struct AddressReply {
     pub label: Option<LabelField>,
     pub summary: AddressSummary,
     pub transactions: Vec<AddressTx>,
+    #[serde(default)]
+    pub key_exposure: Option<KeyExposure>,
+}
+
+/// Whether the address's public key is visible on the chain (which a large
+/// enough quantum computer could use to find the private key).
+#[derive(Debug, Deserialize)]
+pub struct KeyExposure {
+    #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub summary: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -315,6 +347,65 @@ pub struct ChartPoint {
     /// null where there is no data.
     #[serde(default)]
     pub v: serde_json::Value,
+}
+
+/// `/pq/exposure`: how much spendable DOGE has a public key visible on the chain.
+#[derive(Debug, Deserialize)]
+pub struct PqExposureReply {
+    pub range: String,
+    pub as_of: String,
+    pub latest: ExposureShares,
+    pub points: Vec<ExposurePoint>,
+}
+
+/// Amounts in DOGE and shares in percent (0 to 100). The spec leaves these
+/// open, so each is optional.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct ExposureShares {
+    pub total_doge: Option<Doge>,
+    pub exposed_doge: Option<Doge>,
+    pub exposed_pct: Option<f64>,
+    pub hidden_doge: Option<Doge>,
+    pub hidden_pct: Option<f64>,
+    pub reused_doge: Option<Doge>,
+    pub reused_pct: Option<f64>,
+    pub p2pk_doge: Option<Doge>,
+    pub p2pk_pct: Option<f64>,
+    pub bare_ms_doge: Option<Doge>,
+    pub bare_ms_pct: Option<f64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ExposurePoint {
+    pub t: i64,
+    #[serde(default)]
+    pub date: String,
+    #[serde(default)]
+    pub exposed_pct: Option<f64>,
+}
+
+/// `/pq/transactions`: phase-1 post-quantum signature test transactions.
+#[derive(Debug, Deserialize)]
+pub struct PqTxsReply {
+    pub total_txs: u64,
+    pub total_tests: u64,
+    pub filtered_total: u64,
+    pub verified_count: u64,
+    pub consensus_enforced_count: u64,
+    pub page: u32,
+    pub limit: u32,
+    pub transactions: Vec<PqTxRow>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PqTxRow {
+    pub txid: String,
+    pub scheme_label: String,
+    pub role: String,
+    pub status: String,
+    #[serde(default)]
+    pub height: Option<u64>,
 }
 
 /// `/find`: `kind` is `block`, `transaction`, `address` or `none`.
