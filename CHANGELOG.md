@@ -24,6 +24,11 @@ names, environment variables, exit codes, error codes, and the shape of
 - `tx` shows post-quantum test details (algorithm, role, verification status
   and the linked commitment or reveal) for post-quantum test transactions.
 
+### Security
+
+- Update serde_json to 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650) and url
+  to 2.5.9 (RUSTSEC-2026-0592); also rustix 1.1.6 and pin-project-lite 0.2.19.
+
 ## [0.7.7] - 2026-10-23
 
 ### Changed
