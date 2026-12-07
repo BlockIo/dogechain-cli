@@ -12,7 +12,9 @@ use serde_json::{Value, json};
 
 use crate::amount::{Doge, group_thousands};
 use crate::api::Api;
-use crate::cli::{Cli, Command, McpCommand, SkillCommand, SkillLocation, WatchWhat};
+use crate::cli::{
+    Cli, Command, McpCommand, PqCommand, SkillCommand, SkillLocation, WatchWhat, value_name,
+};
 use crate::error::{CliError, Result};
 use crate::mcp;
 use crate::model::*;
@@ -119,6 +121,40 @@ pub fn run(cli: Cli, out: &mut dyn Write) -> Result<()> {
             show_chart(out, &data(&env)?, last)
         }
         Command::Watch { what, min } => watch(&api()?, what, min, json, out),
+        Command::Pq(PqCommand::Exposure { range, last }) => {
+            let env = api()?.get(&["pq", "exposure"], &[("range", value_name(&range))])?;
+            if json {
+                return print_json(out, &env);
+            }
+            show_pq_exposure(out, &data(&env)?, last)
+        }
+        Command::Pq(PqCommand::Txs {
+            algorithm,
+            status,
+            paired,
+            outcome,
+            page,
+            limit,
+        }) => {
+            let mut query = vec![("page", page.to_string()), ("limit", limit.to_string())];
+            if let Some(a) = algorithm {
+                query.push(("algorithm", value_name(&a)));
+            }
+            if let Some(s) = status {
+                query.push(("status", value_name(&s)));
+            }
+            if let Some(o) = outcome {
+                query.push(("outcome", value_name(&o)));
+            }
+            if paired {
+                query.push(("paired", "1".into()));
+            }
+            let env = api()?.get(&["pq", "transactions"], &query)?;
+            if json {
+                return print_json(out, &env);
+            }
+            show_pq_txs(out, &data(&env)?, paired)
+        }
         Command::Skill(cmd) => match cmd {
             SkillCommand::Install { print: true, .. } => {
                 let s = skill::fetch(&api()?)?;
@@ -342,8 +378,49 @@ fn show_tx(out: &mut dyn Write, r: &TxReply, explain_only: bool) -> Result<()> {
             .unwrap_or_default(),
         group_thousands(tx.size.into())
     )?;
+    if let Some(pq) = &r.post_quantum {
+        show_post_quantum(out, pq)?;
+    }
     writeln!(out, "Transaction id {}", tx.hash)?;
     Ok(())
+}
+
+fn show_post_quantum(out: &mut dyn Write, pq: &PostQuantum) -> Result<()> {
+    let enforced = if pq.consensus_enforced {
+        "enforced by Dogecoin's consensus rules"
+    } else {
+        "an off-consensus test; Dogecoin itself does not check it"
+    };
+    writeln!(
+        out,
+        "Post-quantum signature test ({enforced}): {} {} · {}",
+        pq.algorithm_label,
+        pq.role,
+        pq_status(&pq.status)
+    )?;
+    writeln!(out, "  {}", pq.note)?;
+    match (pq.role.as_str(), &pq.commitment_txid, &pq.reveal_txid) {
+        ("reveal", Some(c), _) => writeln!(out, "  Commitment transaction {c}")?,
+        ("commitment", _, Some(r)) => writeln!(out, "  Reveal transaction {r}")?,
+        _ => {}
+    }
+    Ok(())
+}
+
+/// A post-quantum verification status in plain English.
+fn pq_status(status: &str) -> String {
+    match status {
+        "verified" => "signature verified".into(),
+        "commitment_only" => "committed, not revealed yet".into(),
+        "commitment_matched_sig_invalid" => {
+            "commitment matched, but the signature did not verify".into()
+        }
+        "commitment_mismatch" => "the reveal does not match its commitment".into(),
+        "incomplete_reveal" => "the reveal is incomplete".into(),
+        "unlinked_reveal" => "a reveal with no known commitment".into(),
+        "detected_unverified" => "detected, not verified".into(),
+        other => other.replace('_', " "),
+    }
 }
 
 fn show_warning(out: &mut dyn Write, w: &Warning) -> Result<()> {
@@ -386,6 +463,13 @@ fn show_address(out: &mut dyn Write, r: &AddressReply) -> Result<()> {
         s.confirmed_received,
         plural(s.txs_total, "transaction")
     )?;
+    if let Some(k) = &r.key_exposure {
+        match (&k.label, &k.summary) {
+            (Some(label), Some(summary)) => writeln!(out, "{label}: {summary}")?,
+            (Some(text), None) | (None, Some(text)) => writeln!(out, "{text}")?,
+            (None, None) => {}
+        }
+    }
     if r.transactions.is_empty() {
         writeln!(out, "No transactions on page {}.", r.page)?;
         return Ok(());
@@ -607,6 +691,121 @@ fn show_richlist(out: &mut dyn Write, r: &RichlistReply) -> Result<()> {
             row.balance.display(0),
             row.share_of_supply * 100.0
         )?;
+    }
+    Ok(())
+}
+
+fn show_pq_exposure(out: &mut dyn Write, r: &PqExposureReply, last: usize) -> Result<()> {
+    let l = &r.latest;
+    let pct = |p: Option<f64>| p.map(|p| format!("{p:.2}%")).unwrap_or_else(|| "?".into());
+    let doge = |d: Option<Doge>| {
+        d.map(|d| format!("{} DOGE", d.display(0)))
+            .unwrap_or_else(|| "? DOGE".into())
+    };
+    writeln!(out, "Public-key exposure as of {}", r.as_of)?;
+    let amount = |d: Option<Doge>| d.map(|d| d.display(0)).unwrap_or_else(|| "?".into());
+    writeln!(
+        out,
+        "{} of spendable DOGE ({} of {} DOGE) has its public key visible on the chain:",
+        pct(l.exposed_pct),
+        amount(l.exposed_doge),
+        amount(l.total_doge)
+    )?;
+    let rows = [
+        ("Reused addresses", l.reused_doge, l.reused_pct),
+        ("Paid to a public key (P2PK)", l.p2pk_doge, l.p2pk_pct),
+        ("Bare multisig", l.bare_ms_doge, l.bare_ms_pct),
+    ];
+    let amounts: Vec<String> = rows.iter().map(|(_, d, _)| doge(*d)).collect();
+    let aw = amounts.iter().map(|a| a.len()).max().unwrap_or(0);
+    let nw = rows.iter().map(|(n, _, _)| n.len()).max().unwrap_or(0);
+    for ((name, _, p), amount) in rows.iter().zip(&amounts) {
+        writeln!(out, "  {name:<nw$}  {amount:>aw$}  {:>6}", pct(*p))?;
+    }
+    writeln!(
+        out,
+        "{} ({}) is hidden behind an address hash.",
+        pct(l.hidden_pct),
+        doge(l.hidden_doge)
+    )?;
+
+    let total = r.points.len();
+    let shown = if last == 0 { total } else { last.min(total) };
+    if shown == 0 {
+        return Ok(());
+    }
+    if shown < total {
+        writeln!(
+            out,
+            "Share exposed ({}), last {shown} of {total} points (--last 0 for all):",
+            r.range
+        )?;
+    } else {
+        writeln!(out, "Share exposed ({}):", r.range)?;
+    }
+    let points = &r.points[total - shown..];
+    let labels: Vec<String> = points
+        .iter()
+        .map(|p| {
+            if p.date.is_empty() {
+                utc_date(p.t)
+            } else {
+                p.date.clone()
+            }
+        })
+        .collect();
+    let width = labels.iter().map(|l| l.chars().count()).max().unwrap_or(0);
+    for (label, p) in labels.iter().zip(points) {
+        writeln!(out, "  {label:<width$}  {}", pct(p.exposed_pct))?;
+    }
+    Ok(())
+}
+
+fn show_pq_txs(out: &mut dyn Write, r: &PqTxsReply, paired: bool) -> Result<()> {
+    let enforced = match r.consensus_enforced_count {
+        0 => "none enforced by consensus".to_owned(),
+        n => format!("{} enforced by consensus", group_thousands(n.into())),
+    };
+    writeln!(
+        out,
+        "{} post-quantum test transactions ({}) · {} verified · {enforced}",
+        group_thousands(r.total_txs.into()),
+        plural(r.total_tests, "paired test"),
+        group_thousands(r.verified_count.into())
+    )?;
+    let what = if paired { "test" } else { "transaction" };
+    if r.transactions.is_empty() {
+        writeln!(
+            out,
+            "No matching {what}s on page {} ({} in all).",
+            r.page,
+            group_thousands(r.filtered_total.into())
+        )?;
+        return Ok(());
+    }
+    let pages = r.filtered_total.div_ceil(r.limit.max(1).into()).max(1);
+    writeln!(
+        out,
+        "{} matching, page {} of {pages}, newest first:",
+        plural(r.filtered_total, what),
+        r.page
+    )?;
+    for t in &r.transactions {
+        let block = t
+            .height
+            .map(|h| format!("block {}", group_thousands(h.into())))
+            .unwrap_or_else(|| "unconfirmed".into());
+        writeln!(
+            out,
+            "  {} {} · {} · {block} · {}",
+            t.scheme_label,
+            t.role,
+            pq_status(&t.status),
+            t.txid
+        )?;
+    }
+    if u64::from(r.page) < pages {
+        writeln!(out, "More: add --page {}", r.page + 1)?;
     }
     Ok(())
 }

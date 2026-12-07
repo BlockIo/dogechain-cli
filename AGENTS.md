@@ -39,6 +39,8 @@ dogechain fees --json                     # what sending costs right now
 dogechain richlist --page 1 --json        # top 100 holders
 dogechain chart tx_count --interval day --json
 dogechain labels <address> <address> --json
+dogechain pq exposure --json              # DOGE whose public key is visible on chain
+dogechain pq txs --status verified --json # post-quantum signature test transactions
 dogechain watch all --json                # one JSON event per line, runs until killed
 dogechain watch txs --min 100000 --json   # only transactions moving 100,000+ DOGE
 ```
@@ -68,6 +70,14 @@ really uses (address poisoning). Surface it to the user, and never suggest
 copying an address from transaction history. https://dogechain.com/guides/copycat
 explains the trick; https://dogechain.com/guides/track-a-payment helps with
 "where is my payment?".
+
+## Post-quantum
+
+`address` replies carry `key_exposure`: whether the address's public key is
+already on the chain (it is once the address has spent). `tx` replies carry a
+`post_quantum` object only for phase-1 post-quantum signature tests. These
+tests are off-consensus: Dogecoin does not check them, so a `verified` status
+means Dogechain.com checked the signature, not the network.
 
 ## Limits
 

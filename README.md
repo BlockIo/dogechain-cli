@@ -66,6 +66,8 @@ Prebuilt binaries for each platform are attached to every
 | `supply` | How many DOGE exist and how fast the supply grows |
 | `richlist [--page N]` | The top 1,000 addresses by balance, 100 per page (alias `top`) |
 | `chart <series> [--interval I] [--last N]` | A chart series as a table (latest 30 points by default) |
+| `pq exposure [--range 90d\|1y\|all]` | How much DOGE has its public key visible on the chain |
+| `pq txs [--status S] [--paired] [--page N]` | Post-quantum signature test transactions (alias `pq transactions`) |
 | `watch [blocks\|mempool\|txs\|all] [--min DOGE]` | Live events until interrupted |
 | `skill install` / `status` / `uninstall` | The Dogechain skill for AI agents (Claude Code, Codex) |
 | `mcp install` / `status` / `uninstall` | The Dogechain MCP server for AI agents (Claude Code, Codex; `--print` for others) |

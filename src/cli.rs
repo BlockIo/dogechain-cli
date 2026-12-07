@@ -156,6 +156,10 @@ pub enum Command {
         min: Option<Doge>,
     },
 
+    /// Post-quantum readiness: exposed public keys and post-quantum test transactions
+    #[command(subcommand)]
+    Pq(PqCommand),
+
     /// Install the Dogechain skill for AI agents (Claude Code, Codex)
     #[command(subcommand)]
     Skill(SkillCommand),
@@ -204,6 +208,118 @@ pub enum WatchWhat {
     Txs,
     /// Every event
     All,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum PqCommand {
+    /// How much DOGE sits where its public key is already visible on the chain
+    #[command(
+        after_help = "A public key becomes visible when an address spends (and is then reused), or when\n\
+            coins are paid straight to a public key (P2PK) or to bare multisig. A large enough\n\
+            quantum computer could use a visible public key to find the private key; coins at\n\
+            unused addresses are hidden behind a hash.\n\n\
+            Examples:\n  dogechain pq exposure\n  dogechain pq exposure --range 90d --last 7\n  \
+            dogechain pq exposure --json"
+    )]
+    Exposure {
+        /// How far back the history goes (daily for 90d and 1y, monthly for all)
+        #[arg(long, value_enum, default_value_t = PqRange::All)]
+        range: PqRange,
+
+        /// Text output shows only the most recent N history points (0 for all).
+        /// `--json` always returns every point.
+        #[arg(long, value_name = "N", default_value_t = 12)]
+        last: usize,
+    },
+
+    /// List phase-1 post-quantum signature test transactions, newest first
+    #[command(
+        visible_alias = "transactions",
+        after_help = "These are off-consensus tests: each commits to a post-quantum signature in one\n\
+            transaction and reveals it in another. Dogecoin itself does not check them;\n\
+            Dogechain.com does. `dogechain tx <txid>` shows one in detail.\n\n\
+            Examples:\n  dogechain pq txs\n  dogechain pq txs --status verified\n  \
+            dogechain pq txs --paired --outcome didnt_verify --page 2"
+    )]
+    Txs {
+        /// Only this signature algorithm
+        #[arg(long, value_enum)]
+        algorithm: Option<PqAlgorithm>,
+
+        /// Only transactions with this verification status
+        #[arg(long, value_enum)]
+        status: Option<PqStatus>,
+
+        /// One row per test (commitment and reveal together) instead of per transaction
+        #[arg(long)]
+        paired: bool,
+
+        /// Only tests with this outcome
+        #[arg(long, value_enum)]
+        outcome: Option<PqOutcome>,
+
+        /// Page to show, starting at 1
+        #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..))]
+        page: u32,
+
+        /// Rows per page, 1 to 100
+        #[arg(long, default_value_t = 25, value_parser = clap::value_parser!(u32).range(1..=100))]
+        limit: u32,
+    },
+}
+
+/// The API ignores filter values it does not know, so they are checked here.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum PqRange {
+    #[value(name = "90d")]
+    Days90,
+    #[value(name = "1y")]
+    Year,
+    All,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+#[value(rename_all = "snake_case")]
+pub enum PqAlgorithm {
+    Falcon512,
+    Dilithium2,
+    Raccoong44,
+    ZkCarrier,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+#[value(rename_all = "snake_case")]
+pub enum PqStatus {
+    Verified,
+    CommitmentOnly,
+    CommitmentMatchedSigInvalid,
+    CommitmentMismatch,
+    IncompleteReveal,
+    UnlinkedReveal,
+    DetectedUnverified,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+#[value(rename_all = "snake_case")]
+pub enum PqOutcome {
+    Verified,
+    DidntVerify,
+    Mismatch,
+    PiecesMissing,
+    Waiting,
+    NoSignature,
+    FingerprintOnly,
+    #[value(name = "step1_not_found")]
+    Step1NotFound,
+    CantCheck,
+}
+
+/// A value enum's command-line name, which is also its API value.
+pub fn value_name(v: &impl ValueEnum) -> String {
+    v.to_possible_value()
+        .expect("no skipped variants")
+        .get_name()
+        .to_owned()
 }
 
 fn parse_doge(s: &str) -> Result<Doge, String> {
